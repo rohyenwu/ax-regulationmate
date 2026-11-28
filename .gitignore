@@ -1,0 +1,14 @@
+.env
+__pycache__/
+docs/
+experiments/emb_cache/
+*.pyc
+*.zip
+*.hwpx
+node_modules/
+data/extracted/
+data/hwp_reference/
+data/parsed/
+data/AX_규정집_2026-10-08/raw/
+data/AX_규정집_2026-10-08/excluded/
+data/AX_규정집_2026-10-08/reports/

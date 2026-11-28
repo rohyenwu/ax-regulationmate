@@ -1,0 +1,13 @@
+# conda create -n ax-graphrag python=3.11
+# conda activate ax-graphrag
+# pip install -r requirements.txt
+
+# 파서 (parser/)
+olefile          # HWP 5.x 파일 열기
+pywin32          # 한글 2020 자동화 (parser/hwp_reference.py, 정답 생성용)
+lxml             # HWPX(XML) 읽기, 정답 HTML 비교
+pandas           # parser/notation_check.py
+
+# 그래프 (graph/)
+neo4j            # Neo4j 파이썬 드라이버
+python-dotenv    # .env에서 접속 정보 읽기
