@@ -114,6 +114,11 @@ def to_result(rank, score, group, text):
             "article_id": latest["id"]}
 
 
+def warmup():
+    """서버를 띄울 때 한 번 부르면 임베딩 파일·모델 2개·DB 연결을 미리 올려 둔다 (첫 질문도 빠르게)."""
+    search("현행 학칙의 목적은?", k=1)
+
+
 def search(question, today=None, k=5):
     """질문 → {"when": 시점, "results": [Top-k]}"""
     global _index, _driver
