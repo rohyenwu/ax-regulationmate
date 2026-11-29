@@ -13,6 +13,8 @@ import urllib.request
 
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
 LLM = os.environ.get("SEARCH_LLM", "qwen3.5:9b")
+# 모델을 메모리에 얼마나 올려 둘지. -1 = 계속 (Ollama 기본은 5분 뒤 내림 → 다음 질문이 느려짐)
+KEEP_ALIVE = int(os.environ.get("OLLAMA_KEEP_ALIVE_SEC", "-1"))
 
 WHEN = ["현행", "날짜", "직전", "제정", "과거_모름"]
 SCHEMA = {"type": "object", "properties": {
@@ -33,6 +35,7 @@ def system_prompt(today):
 
 
 def post(path, body, timeout=600):
+    body = {"keep_alive": KEEP_ALIVE, **body}
     req = urllib.request.Request(OLLAMA_URL + path, data=json.dumps(body).encode(),
                                  headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
