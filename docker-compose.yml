@@ -1,0 +1,39 @@
+# 규정 검색 API 한 번에 띄우기:  docker compose up -d
+# 처음 한 번은 데이터·모델을 받느라 10~20분 걸림. 진행 상황: docker compose logs -f search
+# 준비되면 http://localhost:8000/docs 에서 직접 질문해 볼 수 있음
+
+services:
+  neo4j:
+    image: neo4j:2026.10.2-community
+    environment:
+      NEO4J_AUTH: neo4j/regulation-graph   # 컨테이너 안에서만 쓰는 비밀번호 (밖으로 포트를 열지 않음)
+    volumes:
+      - neo4j-data:/data
+
+  ollama:
+    image: ollama/ollama
+    volumes:
+      - ollama-models:/root/.ollama
+    # NVIDIA GPU가 있으면 아래 4줄 주석을 풀면 빨라짐
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices: [{driver: nvidia, count: all, capabilities: [gpu]}]
+
+  search:
+    build: .
+    depends_on: [neo4j]
+    ports:
+      - "8000:8000"
+    environment:
+      NEO4J_URI: bolt://neo4j:7687
+      NEO4J_USER: neo4j
+      NEO4J_PASSWORD: regulation-graph
+      OLLAMA_URL: ${OLLAMA_URL:-http://ollama:11434}
+      DATA_DIR: /data
+    volumes:
+      - ./data/release:/data   # 그래프 파일·임베딩 (없으면 GitHub Release에서 받음)
+
+volumes:
+  neo4j-data:
+  ollama-models:
