@@ -72,13 +72,13 @@ class Index:
         return d["date"] <= when["end"] and (end is None or end > when["start"])
 
     def rank(self, qvec, when, k):
-        """유사도 순으로 글 덩어리를 보면서 시점 안의 판만 남긴다 → [(점수, [조…])]"""
+        """유사도 순으로 글 덩어리를 보면서 시점 안의 판만 남긴다 → [(점수, [시점 안의 조…], [그 글을 가진 조 전부])]"""
         S = self.V @ qvec
         out = []
         for t in np.argsort(-S):
             g = [d for d in self.groups[t] if self.in_scope(d, when)]
             if g:
-                out.append((float(S[t]), g))
+                out.append((float(S[t]), g, self.groups[t]))
                 if len(out) >= k:
                     break
         return out
@@ -105,13 +105,18 @@ def article_text(driver, aid):
     return "\n".join(x for x in [rec[0]["text"]] + rec[0]["kids"] if x)
 
 
-def to_result(rank, score, group, text):
-    """반환 양식 (임시). 팀원과 양식을 정하면 여기만 바꾼다."""
+def to_result(rank, score, group, text, whole, next_date):
+    """반환 양식. group = 시점 안의 판, whole = 같은 글을 가진 판 전부 (시점 밖 포함)"""
     latest = max(group, key=lambda d: d["date"])
+    same = [d for d in whole if d["reg_id"] == latest["reg_id"]]  # 글이 똑같은 다른 규정의 조는 뺀다
+    last = max(same, key=lambda d: d["date"])
     return {"rank": rank, "score": round(score, 3), "reg_id": latest["reg_id"], "reg_name": latest["reg"],
             "num": latest["num"], "title": latest["title"], "text": text,
             "versions": sorted(d["date"] for d in group),  # 이 글이 들어 있는, 시점 안의 판 시행일
-            "article_id": latest["id"]}
+            "article_id": latest["id"],
+            "from": min(d["date"] for d in same),  # 이 글이 처음 시행된 날
+            "until": next_date[(last["reg_id"], last["date"])],  # 다른 글로 바뀐 판의 시행일. 뒤에 판이 없으면 None (현행이거나, 현행 판이 없는 규정)
+            "is_current": any(d["cur"] for d in same)}  # 이 글이 현행 판에도 그대로 있는지
 
 
 def warmup():
@@ -132,9 +137,9 @@ def search(question, today=None, k=5):
     when = extract_time(question, today)
     ranked = _index.rank(embed_query(question), when, k)
     results = []
-    for i, (score, group) in enumerate(ranked, 1):
+    for i, (score, group, whole) in enumerate(ranked, 1):
         latest = max(group, key=lambda d: d["date"])
-        results.append(to_result(i, score, group, article_text(_driver, latest["id"])))
+        results.append(to_result(i, score, group, article_text(_driver, latest["id"]), whole, _index.next_date))
     return {"when": when, "results": results}
 
 
