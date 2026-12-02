@@ -68,7 +68,10 @@ search(question, today=None, k=5)
       "title": "주차장 운영시간",
       "text": "유료주차장은 08시부터 20시까지(토요일,공휴일 제외)운영을 원칙으로 한다. …",
       "versions": ["2020-09-21"],
-      "article_id": "53@2020-09-21/조5"
+      "article_id": "53@2020-09-21/조5",
+      "from": "2020-09-21",
+      "until": null,
+      "is_current": true
     }
   ]
 }
@@ -99,6 +102,15 @@ search(question, today=None, k=5)
 | `text` | str | 조 본문 + 아래 항·호·목 글 (원문 순서, 줄바꿈으로 구분) |
 | `versions` | list[str] | 이 글이 들어 있는 판의 시행일 목록 (시점 안의 판만). 글이 같은 판이 여러 개면 여러 개 |
 | `article_id` | str | 그래프 노드 id (`versions` 중 가장 늦은 판) |
+| `from` | str | 이 글이 처음 시행된 날 (시점 밖의 판까지 본 것) |
+| `until` | str \| null | 이 글이 다른 글로 바뀐 판의 시행일. 뒤에 판이 없으면 `null` |
+| `is_current` | bool | 이 글이 현행 판에도 그대로 있으면 `true` |
+
+현행 여부는 `is_current`로 판단한다. `until`이 `null`인데 `is_current`가 `false`이면 현행 판이 없는 규정(폐지 등)이고, 끝난 날짜는 알 수 없다.
+같은 글이 중간 판에서 빠졌다가 다시 나온 경우에도 `from`~`until`은 처음과 끝만 본다.
+
+`versions`는 질문 시점 안의 판만 담고, `from`·`until`·`is_current`는 그 글의 전체 시행 기간을 말한다.
+과거를 물은 질문에 "지금도 같은지, 언제 바뀌었는지"를 덧붙일 때 쓴다.
 
 답변에 "몇 년 기준인지"를 밝힐 때는 `versions`를 쓰면 된다.
 예: `versions = ["2020-09-21"]` → "2020-09-21 시행 판 제5조 기준"
