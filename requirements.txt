@@ -11,3 +11,11 @@ pandas           # parser/notation_check.py
 # 그래프 (graph/)
 neo4j            # Neo4j 파이썬 드라이버
 python-dotenv    # .env에서 접속 정보 읽기
+
+# 검색 (search/)
+numpy            # 임베딩 유사도 계산
+
+# 서비스 (service/)
+openai           # 답변 LLM (OpenAI API)
+fastapi          # API 서버 (service/app.py)
+uvicorn          # 서버 실행
