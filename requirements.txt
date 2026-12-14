@@ -19,3 +19,4 @@ numpy            # 임베딩 유사도 계산
 openai           # 답변 LLM (OpenAI API)
 fastapi          # API 서버 (service/app.py)
 uvicorn          # 서버 실행
+mcp>=2           # MCP 서버 (service/mcp_server.py). 2.x부터 FastMCP가 MCPServer로 바뀌었다
