@@ -1,8 +1,12 @@
 """RAG 서비스 API 서버.
 
-  POST /ask     {"question": "...", "today": "YYYY-MM-DD"(선택), "k": 5(선택)}
-                → {"answer", "citations", "when", "results"}  (service/answer.py의 answer()와 같음)
-  GET  /health  → {"status": "ok", "search": "fake" | "real", "search_ready": true | false}
+  POST /ask     {"question": "...", "session_id": "..."(선택), "today": "YYYY-MM-DD"(선택), "k": 5(선택)}
+                → {"answer", "citations", "when", "results", "session_id", "question_used", "turn"}
+                  (service/chat.py의 chat()과 같음. 앞의 네 칸은 service/answer.py의 answer() 그대로)
+                session_id 없이 보내면 새 대화가 시작되고 응답에 session_id가 온다.
+                그 값을 다음 질문에 넣어 보내면 앞 대화를 기억한 채로 답한다.
+  DELETE /session/{session_id}  → {"deleted": true | false}  (대화 기억 지우기 = '새 대화')
+  GET  /health  → {"status": "ok", "search": "fake" | "real", "search_ready": true | false, "sessions": 세션 수}
 
 실행 (프로젝트 루트에서. 8000은 검색 서버가 쓰므로 8001)
   uvicorn service.app:app --port 8001
@@ -17,7 +21,8 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from answer import answer  # noqa: E402
+import memory  # noqa: E402
+from chat import chat  # noqa: E402
 from retriever import search_ready, use_fake  # noqa: E402
 
 log = logging.getLogger("service")
@@ -28,13 +33,21 @@ app = FastAPI(title="AX 규정 질의응답")
 
 class AskRequest(BaseModel):
     question: str = Field(min_length=1, description="사용자 질문")
+    session_id: str | None = Field(None, min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$",
+                                   description="대화 세션 ID. 앞 응답의 session_id를 넣으면 대화가 이어진다. 없으면 새 대화")
     today: datetime.date | None = Field(None, description="오늘 날짜. '작년' 같은 표현의 기준. 없으면 서버 날짜")
     k: int = Field(5, ge=1, le=20, description="검색해서 답변 LLM에 넘길 조문 개수")
 
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "search": "fake" if use_fake() else "real", "search_ready": search_ready()}
+    return {"status": "ok", "search": "fake" if use_fake() else "real", "search_ready": search_ready(),
+            "sessions": memory.session_count()}
+
+
+@app.delete("/session/{session_id}")
+def delete_session(session_id: str):
+    return {"deleted": memory.drop_session(session_id)}
 
 
 @app.post("/ask")
@@ -42,7 +55,8 @@ def ask(req: AskRequest):
     # async가 아닌 def라서 FastAPI가 스레드풀에서 돌린다 (검색·LLM이 몇 초~수십 초 걸려도 서버가 안 막힘)
     import openai
     try:
-        return answer(req.question.strip(), today=req.today.isoformat() if req.today else None, k=req.k)
+        return chat(req.question.strip(), session_id=req.session_id,
+                    today=req.today.isoformat() if req.today else None, k=req.k)
     except openai.OpenAIError as e:  # 키 없음·잔액 부족·모델 이름 틀림·OpenAI 장애
         log.exception("답변 LLM 오류")
         raise HTTPException(502, f"답변 LLM 오류: {type(e).__name__}") from e
