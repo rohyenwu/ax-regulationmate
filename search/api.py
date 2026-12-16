@@ -2,6 +2,7 @@
 
   POST /search   {"question": "...", "today": "2026-11-29", "k": 5}  →  search() 결과 JSON
   GET  /health   → {"ok": true}
+  + 규정 동기화 (sync/api.py): POST /regulations, /regulations/{reg_id}/versions, /regulations/{reg_id}/repeal
 
 실행: uvicorn search.api:app --host 0.0.0.0 --port 8000   (프로젝트 루트에서)
 """
@@ -11,8 +12,10 @@ from fastapi import FastAPI
 from pydantic import BaseModel, Field
 
 from search.search import search
+from sync.api import router as sync_router
 
-app = FastAPI(title="규정 검색 API", version="0.1")
+app = FastAPI(title="규정 검색 API", version="0.2")
+app.include_router(sync_router)
 
 
 class Query(BaseModel):

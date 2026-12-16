@@ -14,12 +14,13 @@
 |---|---|
 | Python 패키지 | 프로젝트 루트 `requirements.txt` (`neo4j`, `python-dotenv`, `numpy`) |
 | Neo4j | 규정 그래프가 들어 있는 DB. 접속 정보는 루트 `.env` (`.env.example` 참고) |
-| Ollama | 모델 2개: `qwen3.5:9b` (시점 추출), `qwen3-embedding:0.6b` (임베딩) |
+| 시점 추출 LLM | 루트 `.env`에 `KUMOH_AI_API_KEY`·`KUMOH_AI_MODEL`(예 `claude-haiku-5-5`)이 있으면 **금오AI**, 없으면 Ollama `qwen3.5:9b` |
+| Ollama | 임베딩 `qwen3-embedding:0.6b` (+ 금오AI를 안 쓰면 `qwen3.5:9b`) |
 | 임베딩 파일 | `experiments/emb_cache/` — 없으면 `experiments/embed_all.py`를 한 번 돌려서 만든다 (CPU 약 1시간) |
 
 ```powershell
-ollama pull qwen3.5:9b
 ollama pull qwen3-embedding:0.6b
+ollama pull qwen3.5:9b      # 금오AI를 쓰면 필요 없음
 ```
 
 ---
@@ -82,12 +83,12 @@ search(question, today=None, k=5)
 | `when` 값 | 뜻 | 질문 예 | 검색하는 판 |
 |---|---|---|---|
 | `현행` | 지금 규정 | "임기는 몇 년이야?" | 현행 판 |
-| `날짜` | 과거 특정 시점 (`start`~`end` 추가) | "2021년에는 …" | 그 기간과 시행기간이 겹치는 판 |
+| `날짜` | 과거 특정 시점 (`start`~`end` 추가) | "2021년에는 …" | 그 기간과 적용 기간이 겹치는 판 |
 | `직전` | 개정 전 | "개정 전에는 …" | 현행 바로 앞 판 |
 | `제정` | 처음 만들어졌을 때 | "처음 만들어졌을 때 …" | 첫 판 |
 | `과거_모름` | 과거인데 언제인지 모름 | "예전에는 …" | 현행이 아닌 모든 판 |
 
-판의 시행기간 = 그 판 시행일 ~ 다음 판 시행일 전날 (현행 판은 끝 없음).
+판의 적용 기간 = 그 판 개정일 ~ 다음 판 개정일 전날 (현행 판은 끝 없음).
 
 ### `results[]` — 조문 하나
 
@@ -100,10 +101,10 @@ search(question, today=None, k=5)
 | `num` | str | 조 번호 (`"5"`, `"13의2"`) |
 | `title` | str | 조 제목 |
 | `text` | str | 조 본문 + 아래 항·호·목 글 (원문 순서, 줄바꿈으로 구분) |
-| `versions` | list[str] | 이 글이 들어 있는 판의 시행일 목록 (시점 안의 판만). 글이 같은 판이 여러 개면 여러 개 |
+| `versions` | list[str] | 이 글이 들어 있는 판의 개정일 목록 (시점 안의 판만). 글이 같은 판이 여러 개면 여러 개 |
 | `article_id` | str | 그래프 노드 id (`versions` 중 가장 늦은 판) |
 | `from` | str | 이 글이 처음 시행된 날 (시점 밖의 판까지 본 것) |
-| `until` | str \| null | 이 글이 다른 글로 바뀐 판의 시행일. 뒤에 판이 없으면 `null` |
+| `until` | str \| null | 이 글이 다른 글로 바뀐 판의 개정일. 뒤에 판이 없으면 `null` |
 | `is_current` | bool | 이 글이 현행 판에도 그대로 있으면 `true` |
 
 현행 여부는 `is_current`로 판단한다. `until`이 `null`인데 `is_current`가 `false`이면 현행 판이 없는 규정(폐지 등)이고, 끝난 날짜는 알 수 없다.
@@ -122,6 +123,7 @@ search(question, today=None, k=5)
 | 상황 | 발생하는 예외 |
 |---|---|
 | Ollama가 꺼져 있음 | `urllib.error.URLError` |
+| 금오AI 키가 틀림·크레딧 없음 | `urllib.error.HTTPError` (401 / 403 / 429) |
 | Neo4j가 꺼져 있음 | `neo4j.exceptions.ServiceUnavailable` |
 | 임베딩 파일이 없음 | `FileNotFoundError` (`experiments/emb_cache/…`) |
 | LLM이 시점을 이상하게 줌 | 예외 없이 `현행`으로 처리 |
@@ -135,6 +137,7 @@ search(question, today=None, k=5)
 | 시점 추출 정확도 | 20/20 |
 | Recall@1 / Recall@5 | 0.65 / 1.00 (정답 조문이 5개 안에 항상 들어 있음) |
 | 시간 | 질문당 LLM 약 5초(모델이 올라가 있을 때) ~ 27초(처음 호출). 시험 평균 12.7초 |
+| 금오AI `claude-haiku-5-5` (2026-12-02) | 시점 추출 20/20, 상대 시점(작년·3년 전·지난 학기) 12/12 (9b는 9/12), LLM 질문당 약 2초 |
 
 첫 호출은 임베딩 파일과 모델을 올리느라 느리다. 같은 프로세스 안에서는 두 번째부터 빨라진다.
 - 서버를 띄울 때 `search.search.warmup()`을 한 번 부르면 첫 질문도 빠르다.

@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "규정 한 버전 (A안: 본문 전체를 HTML 하나로)",
+  "description": "규정 플랫폼이 규정 생성·개정 때 보내는 데이터. 조·항·호 나누기는 챗봇 쪽(parser/split.py)이 한다.",
+  "type": "object",
+  "required": ["reg_id", "name", "effective_date", "html"],
+  "properties": {
+    "reg_id": {"type": "string", "minLength": 1, "description": "규정 ID (규정ID_목록 표의 번호, 새 규정은 217부터)", "examples": ["53"]},
+    "name": {"type": "string", "minLength": 1, "description": "규정 이름", "examples": ["국립금오공과대학교 교통관리규정"]},
+    "effective_date": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "description": "이 버전 개정일 (제·개정 이력의 마지막 날짜, 시행일 아님)"},
+    "category": {"type": ["string", "null"], "description": "분류 (안 보내면 직전 버전 값 유지)", "examples": ["일반행정"]},
+    "department": {"type": ["string", "null"], "description": "관리부서 (안 보내면 직전 버전 값 유지)", "examples": ["총무과"]},
+    "html": {"type": "string", "minLength": 1, "description": "규정 전문 전체 HTML: 제·개정 이력 → 본문 → 부칙 → 별표·별지. 한 줄마다 <p> 하나, 표는 <table>"}
+  }
+}

@@ -6,8 +6,8 @@
  - 같은 규정 인용("제2조제1호")은 같은 판 안에서 잇는다.
  - 다른 규정 인용("「학칙」 제5조")은
      현행(그 규정의 마지막 판)의 화살표 → 상대 규정의 마지막 판
-     옛 판의 화살표                    → 그 판이 현행에서 내려온 날(다음 판 시행일) 기준 상대 규정의 판
-     시점을 적은 정적 인용("구 「…」", "개정되기 전의 것") → 인용한 판의 시행일 기준 판에 고정(is_fixed)
+     옛 판의 화살표                    → 그 판이 현행에서 내려온 날(다음 판 개정일) 기준 상대 규정의 판
+     시점을 적은 정적 인용("구 「…」", "개정되기 전의 것") → 인용한 판의 개정일 기준 판에 고정(is_fixed)
  - 원문이 가리킨 노드 하나로 잇는다(호를 가리키면 호). 그 노드가 없으면 있는 데까지 올라가서 잇고 partial 표시,
    조도 없거나 가리킨 노드가 '삭제 <날짜>' 표시로만 남아 있으면 그 내용이 마지막으로 있던 옛 판의 노드로 잇고
    is_gone 표시(2026-11-19 결정),
@@ -156,6 +156,9 @@ class Index:
             self.versions[r["reg"]].append((r["d"], r["id"], r["s"], r["rd"]))
         groups = regulation_groups()
         self.by_name = {norm_name(g["name"]): rid for rid, g in groups.items()}
+        # 그래프에 있는 규정 이름도 (규정 플랫폼에서 새로 만든 규정, 목록 파일이 없는 Docker)
+        for r in driver.execute_query("MATCH (r:Regulation) RETURN DISTINCT r.reg_id AS rid, r.name AS name").records:
+            self.by_name.setdefault(norm_name(r["name"]), r["rid"])
         # 글이 "삭제 <2026.4.28.>"뿐인 노드(번호만 남은 삭제 조항) → 없는 것으로 본다
         self.deleted = {r["id"] for r in driver.execute_query(
             "MATCH (n) WHERE n.text IS NOT NULL AND n.text CONTAINS '삭제' AND size(n.text) < 80 "
