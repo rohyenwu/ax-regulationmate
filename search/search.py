@@ -1,13 +1,13 @@
 """search(질문) → 그 시점에 시행 중이던 판의 조문 Top-K. (방법 1)
 
   1. 시점 추출   time_llm.extract_time  (LLM)
-  2. 버전 필터링 규정마다 시행기간이 그 시점과 겹치는 판만 남김
-                 시행기간 = 그 판 시행일 ~ 다음 판 시행일 전날 (현행 판은 끝 없음)
+  2. 버전 필터링 규정마다 적용 기간이 그 시점과 겹치는 판만 남김
+                 적용 기간 = 그 판 개정일 ~ 다음 판 개정일 전날 (현행 판은 끝 없음)
   3. 질문 임베딩 qwen3-embedding:0.6b, 지시문 붙여서
   4. 유사도 순위 남은 판의 조 중 cosine 순. 글이 같은 판들은 한 줄로 묶음
   5. Top-K 반환  본문은 Neo4j에서 읽음
 
-필요: Neo4j(.env), Ollama(qwen3.5:9b, qwen3-embedding:0.6b),
+필요: Neo4j(.env), Ollama(qwen3-embedding:0.6b), 시점 추출 LLM(금오AI 또는 Ollama qwen3.5:9b, time_llm.py 참고),
       임베딩 파일 experiments/emb_cache/ (experiments/embed_all.py로 만듦)
 
 사용
@@ -68,7 +68,7 @@ class Index:
             return self.first[d["reg_id"]] == d["date"]
         if w == "과거_모름":
             return not d["cur"]
-        end = self.next_date[(d["reg_id"], d["date"])]  # 다음 판 시행일 (이 판 시행기간의 다음 날)
+        end = self.next_date[(d["reg_id"], d["date"])]  # 다음 판 개정일 (이 판 적용 기간의 다음 날)
         return d["date"] <= when["end"] and (end is None or end > when["start"])
 
     def rank(self, qvec, when, k):
@@ -112,11 +112,17 @@ def to_result(rank, score, group, text, whole, next_date):
     last = max(same, key=lambda d: d["date"])
     return {"rank": rank, "score": round(score, 3), "reg_id": latest["reg_id"], "reg_name": latest["reg"],
             "num": latest["num"], "title": latest["title"], "text": text,
-            "versions": sorted(d["date"] for d in group),  # 이 글이 들어 있는, 시점 안의 판 시행일
+            "versions": sorted(d["date"] for d in group),  # 이 글이 들어 있는, 시점 안의 판 개정일
             "article_id": latest["id"],
             "from": min(d["date"] for d in same),  # 이 글이 처음 시행된 날
-            "until": next_date[(last["reg_id"], last["date"])],  # 다른 글로 바뀐 판의 시행일. 뒤에 판이 없으면 None (현행이거나, 현행 판이 없는 규정)
+            "until": next_date[(last["reg_id"], last["date"])],  # 다른 글로 바뀐 판의 개정일. 뒤에 판이 없으면 None (현행이거나, 현행 판이 없는 규정)
             "is_current": any(d["cur"] for d in same)}  # 이 글이 현행 판에도 그대로 있는지
+
+
+def reload_index():
+    """임베딩 파일이 바뀌었을 때(규정 생성·개정·폐지) 다시 읽는다. 바꿔 끼우는 순간까지 옛 것으로 검색된다."""
+    global _index
+    _index = Index()
 
 
 def warmup():

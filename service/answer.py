@@ -111,7 +111,7 @@ def build_user_message(question, found, today):
             f'<조문 번호="{r["rank"]}">\n'
             f'규정: {r["reg_name"]}\n'
             f'조: {article_name(r["num"])}({r["title"]})\n'
-            f'이 글이 시행된 판(시행일): {", ".join(r["versions"])}\n'
+            f'이 글이 들어 있는 판(개정일): {", ".join(r["versions"])}\n'
             f'{now_text(r)}'
             f'본문:\n{r["text"]}\n'
             f'</조문>')

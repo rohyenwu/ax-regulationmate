@@ -19,7 +19,9 @@ sys.path.insert(0, "/app/graph")
 DATA = Path(os.environ.get("DATA_DIR", "/data"))
 BASE = os.environ.get("DATA_BASE_URL", "https://github.com/rohyenwu/ax-regulationmate/releases/download/data-v1")
 OLLAMA = os.environ.get("OLLAMA_URL", "http://ollama:11434")
-MODELS = ["qwen3-embedding:0.6b", os.environ.get("SEARCH_LLM", "qwen3.5:9b")]
+# 시점 추출을 금오AI로 하면(KUMOH_AI_API_KEY·KUMOH_AI_MODEL) 로컬 LLM은 안 받는다 → 임베딩 모델만
+USE_KUMOH = bool(os.environ.get("KUMOH_AI_API_KEY") and os.environ.get("KUMOH_AI_MODEL"))
+MODELS = ["qwen3-embedding:0.6b"] + ([] if USE_KUMOH else [os.environ.get("SEARCH_LLM", "qwen3.5:9b")])
 
 
 def log(*a):
@@ -98,6 +100,8 @@ if __name__ == "__main__":
     step_neo4j()
     step_ollama()
     from search.search import warmup
+    from search.time_llm import llm_name
+    log("시점 추출 LLM:", llm_name())
     log("warmup (모델을 메모리에 올림)")
     warmup()
     log("준비 끝 → http://localhost:8000/docs")

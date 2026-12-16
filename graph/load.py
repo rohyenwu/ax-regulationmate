@@ -150,6 +150,27 @@ def raw_folders():
     return {p.stem: p.parent.name for p in RAW.glob("*/*")}
 
 
+INDEX = RAW.parent / "index.json"  # 규정집 홈페이지 게시판 목록 (분류·관리부서·작성일)
+
+
+def board_meta():
+    """게시판 글 번호 → {category, department, promulgated}"""
+    if not INDEX.exists():
+        return {}
+    return {str(it["article_no"]): {"category": it.get("category") or None, "department": it.get("dept") or None,
+                                    "promulgated": (it.get("promulgated") or "").replace(".", "-")}
+            for it in json.loads(INDEX.read_text(encoding="utf-8"))}
+
+
+def regulation_meta(group, boards):
+    """규정의 분류·관리부서: 홈페이지 값 그대로. 게시글이 여럿이면 가장 최근 글 것."""
+    posts = [boards[b] for b in group["members"] if b in boards]
+    if not posts:
+        return {"category": None, "department": None}
+    p = max(posts, key=lambda p: p["promulgated"])
+    return {"category": p["category"], "department": p["department"]}
+
+
 RE_NAME_TAIL = re.compile(r"\([^)]*[~차년][^)]*\)")  # (~93차개정), (2025~) 같은 꼬리
 
 
@@ -219,11 +240,23 @@ def save_registry(groups):
             w.writerow([rid, groups[rid]["name"], ";".join(groups[rid]["members"])])
 
 
+def version_date(doc, hist, site_date):
+    """버전 날짜 = 개정일: 맨 위 제·개정 이력의 마지막 날짜(폐지 줄 제외).
+    이력이 없으면 부칙 머리의 날짜, 그것도 없으면 규정집 홈페이지 첨부파일 날짜(파일명)."""
+    amend = [h["date"] for h in hist if "폐지" not in h["kind"]]
+    if amend:
+        return max(amend)
+    add = [d for a in doc["addenda"] if (d := valid_date(a.get("date")))]
+    if add:
+        return max(add)
+    return None if site_date == "0000-00-00" else site_date
+
+
 def plan_regulation(group, folders):
     """규정 하나의 파일들 → 넣을 버전 목록과 폐지 정보.
 
     반환 {"versions": [(path, date, opts)], "repealed": bool, "repealed_date": str|None, "skipped": [(파일, 이유)]}
-    - 파일명 날짜가 0000-00-00이면 제·개정 이력의 마지막 날짜로 채운다.
+    - 버전 날짜는 개정일(version_date). 홈페이지 첨부파일 날짜는 이력·부칙에 날짜가 없을 때만 쓴다.
     - 폐지 문서(폐지규정 폴더 + 이력에 '폐지')는 새 버전으로 넣지 않고 폐지 표시로만 쓴다.
       다만 다른 버전이 하나도 없으면 폐지 문서에 붙은 옛 조문으로 트리를 만들고, 조문도 없으면 규정 노드만 만든다.
     """
@@ -238,11 +271,10 @@ def plan_regulation(group, folders):
         repeal_dates = [h["date"] for h in hist if "폐지" in h["kind"]]
         if folders.get(path.stem) == REPEAL_DIR:
             in_repeal_dir = True
-        if date == "0000-00-00":
-            date = max((h["date"] for h in hist), default=None)
-            if date is None:
-                skipped.append((path.name, "날짜 없음 (파일명·이력 둘 다)"))
-                continue
+        date = version_date(doc, hist, date)
+        if date is None:
+            skipped.append((path.name, "날짜 없음 (이력·부칙·파일명 모두)"))
+            continue
         # 폐지 문서: 폐지규정 폴더에 있고, 이력에 '폐지'가 있거나 제목에 '폐지'가 있음(폐지 안건 "1. 폐지 사유")
         if folders.get(path.stem) == REPEAL_DIR and (repeal_dates or "폐지" in doc["title"]):
             repeal_dates = repeal_dates or [date]
@@ -296,26 +328,38 @@ def relink(driver, reg_id, repealed, repealed_date):
     return ids
 
 
-def load_regulation(driver, reg_id, group, folders):
+def load_regulation(driver, reg_id, group, folders, boards=None):
     """규정 하나(묶음)의 모든 버전을 지우고 다시 넣은 뒤 버전을 잇는다."""
     plan = plan_regulation(group, folders)
+    meta = regulation_meta(group, board_meta() if boards is None else boards)
     for label in ALL_LABELS:
         driver.execute_query(f"MATCH (n:{label} {{reg_id: $r}}) DETACH DELETE n", r=reg_id)
     for path, date, opts in plan["versions"]:
-        load_file(driver, path, reg_id=reg_id, date=date, name=group["name"], **opts)
+        load_file(driver, path, reg_id=reg_id, date=date, name=group["name"], meta=meta, **opts)
     ids = relink(driver, reg_id, plan["repealed"], plan["repealed_date"])
     return plan, ids
 
 
-def load_file(driver, path, reg_id=None, date=None, current=False, name=None, header_only=False):
+def load_file(driver, path, reg_id=None, date=None, current=False, name=None, header_only=False, meta=None):
     m = RE_FILE.match(Path(path).name)
     board_id = m.group(1)
     reg_id, date = reg_id or board_id, date or m.group(2)
     doc = json.loads(Path(path).read_text(encoding="utf-8"))
+    return load_doc(driver, doc, reg_id, date, current=current, name=name, header_only=header_only,
+                    board_id=board_id, meta=meta)
+
+
+def load_doc(driver, doc, reg_id, date, current=False, name=None, header_only=False, board_id=None, meta=None):
+    """파서 결과 모양 dict 하나를 버전 하나로 넣는다 (파일에서 왔든 규정 플랫폼에서 왔든).
+    meta = {"category": 분류, "department": 관리부서} → 규정(버전) 노드 속성. 값이 None이면 안 넣음."""
     b = Builder(reg_id, date, current)
     b.build(doc, name=name, header_only=header_only)
-    b.nodes[0][1]["board_id"] = board_id  # 규정 노드에 원래 게시판 글 번호
-    # 같은 버전이 있으면 지우고 다시 넣는다 (id가 "reg_id@시행일"로 시작)
+    if board_id:
+        b.nodes[0][1]["board_id"] = board_id  # 규정 노드에 원래 게시판 글 번호
+    for k, v in (meta or {}).items():
+        if v is not None:
+            b.nodes[0][1][k] = v
+    # 같은 버전이 있으면 지우고 다시 넣는다 (id가 "reg_id@개정일"로 시작)
     for label in ALL_LABELS:
         driver.execute_query(f"MATCH (n:{label}) WHERE n.id STARTS WITH $p DETACH DELETE n",
                              p=b.base + "/")
@@ -362,9 +406,9 @@ if __name__ == "__main__":
         reg_ids = args
     with connect() as driver:
         ensure_schema(driver)
-        folders = raw_folders()
+        folders, boards = raw_folders(), board_meta()
         for n, reg_id in enumerate(reg_ids, 1):
-            plan, ids = load_regulation(driver, reg_id, groups[reg_id], folders)
+            plan, ids = load_regulation(driver, reg_id, groups[reg_id], folders, boards)
             print(f"[{n}/{len(reg_ids)}] {groups[reg_id]['name']} (규정 ID {reg_id}, 게시판 글 {groups[reg_id]['members']})",
                   flush=True)
             state = f"폐지({plan['repealed_date'] or '날짜 모름'})" if plan["repealed"] else "현행 있음"

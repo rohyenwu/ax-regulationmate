@@ -31,6 +31,11 @@ services:
       NEO4J_PASSWORD: regulation-graph
       OLLAMA_URL: ${OLLAMA_URL:-http://ollama:11434}
       DATA_DIR: /data
+      SYNC_INCOMING_DIR: /data/incoming   # 규정 플랫폼에서 받은 데이터 기록
+      # 시점 추출 LLM. 루트 .env에 KUMOH_AI_API_KEY·KUMOH_AI_MODEL이 있으면 금오AI, 없으면 ollama 컨테이너의 qwen3.5:9b
+      KUMOH_AI_BASE_URL: ${KUMOH_AI_BASE_URL:-https://api.baze.co/v1/gateway}
+      KUMOH_AI_API_KEY: ${KUMOH_AI_API_KEY:-}
+      KUMOH_AI_MODEL: ${KUMOH_AI_MODEL:-}
     volumes:
       - ./data/release:/data   # 그래프 파일·임베딩 (없으면 GitHub Release에서 받음)
 

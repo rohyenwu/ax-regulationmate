@@ -13,6 +13,7 @@ docker compose up -d
 ```
 
 처음 한 번은 **10~20분** 걸린다 (그래프·임베딩 파일 받기 → 그래프 채우기 → LLM 모델 약 7GB 받기).
+금오AI 키가 있으면 루트 `.env`에 `KUMOH_AI_API_KEY`·`KUMOH_AI_MODEL`을 넣고 띄운다 → 시점 판단을 금오AI가 해서 9b 모델(약 6GB)을 안 받고, 질문도 빨라진다.
 진행 상황 보기:
 ```powershell
 docker compose logs -f search
@@ -39,7 +40,7 @@ docker compose down -v     # 데이터·모델까지 지우기
 
 ### 참고
 - CPU만 있으면 질문당 10~20초. NVIDIA GPU가 있으면 `docker-compose.yml`의 GPU 주석 4줄을 풀면 빨라진다.
-- 컨테이너 3개: `neo4j`(규정 그래프), `ollama`(LLM·임베딩 모델), `search`(API, 포트 8000)
+- 컨테이너 3개: `neo4j`(규정 그래프), `ollama`(임베딩 모델, 금오AI를 안 쓰면 LLM도), `search`(API, 포트 8000)
 
 ## 폴더
 

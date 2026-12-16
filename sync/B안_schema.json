@@ -1,0 +1,253 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "규정 한 버전 (B안: 본문을 조·항·호로 나눠서)",
+  "description": "규정 플랫폼이 규정 생성·개정 때 보내는 데이터. 예시: sync/예시_B안_교통관리규정_2023-12-29.json",
+  "type": "object",
+  "required": [
+    "reg_id",
+    "name",
+    "effective_date",
+    "body"
+  ],
+  "properties": {
+    "reg_id": {
+      "type": "string",
+      "description": "규정 ID (docs/규정ID_목록 표의 번호, 새 규정은 217부터)",
+      "examples": [
+        "53"
+      ]
+    },
+    "name": {
+      "type": "string",
+      "description": "규정 이름",
+      "examples": [
+        "국립금오공과대학교 교통관리규정"
+      ]
+    },
+    "effective_date": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "description": "이 버전 개정일 (제·개정 이력의 마지막 날짜, 시행일 아님)"
+    },
+    "category": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "분류 (안 보내면 직전 버전 값 유지)",
+      "examples": [
+        "일반행정"
+      ]
+    },
+    "department": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "관리부서 (안 보내면 직전 버전 값 유지)",
+      "examples": [
+        "총무과"
+      ]
+    },
+    "history": {
+      "type": "array",
+      "description": "맨 위 제·개정 이력, 오래된 것부터",
+      "items": {
+        "type": "object",
+        "required": [
+          "kind",
+          "date"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "examples": [
+              "제정",
+              "11차개정"
+            ]
+          },
+          "date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "reg_no": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "규정 번호 (규정 제1310호 → \"1310\")"
+          }
+        }
+      }
+    },
+    "body": {
+      "type": "array",
+      "description": "본문 노드 목록, 원문 순서. 장이 없는 규정은 조 노드를 바로 넣는다",
+      "items": {
+        "$ref": "#/$defs/node"
+      }
+    },
+    "addenda": {
+      "type": "array",
+      "description": "맨 뒤 부칙 목록, 원문 순서",
+      "items": {
+        "type": "object",
+        "required": [
+          "header",
+          "children"
+        ],
+        "properties": {
+          "header": {
+            "type": "string",
+            "description": "부칙 머리 줄 원문",
+            "examples": [
+              "부칙(11차 일부개정 2023. 12. 29. 규정 제1310호)"
+            ]
+          },
+          "kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "examples": [
+              "제정",
+              "일부개정"
+            ]
+          },
+          "date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "reg_no": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "children": {
+            "type": "array",
+            "description": "부칙 안의 조 노드, 또는 조 없는 부칙은 unit \"문장\" 노드",
+            "items": {
+              "$ref": "#/$defs/node"
+            }
+          }
+        }
+      }
+    },
+    "appendices": {
+      "type": "array",
+      "description": "별표·별지 목록, 원문 순서",
+      "items": {
+        "type": "object",
+        "required": [
+          "kind",
+          "num"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "별표",
+              "별지"
+            ]
+          },
+          "num": {
+            "type": "string",
+            "examples": [
+              "1",
+              "10의2"
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "related": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "관련 조 원문 표기",
+            "examples": [
+              "제6조제1항"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "description": "표 밖 글 (제목 줄, 주석 등)"
+          },
+          "tables": {
+            "type": "array",
+            "description": "표마다 HTML 하나 (합친 칸은 rowspan·colspan)",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "node": {
+      "type": "object",
+      "description": "장·절·조·항·호·목·세목·문장 공통 모양. 아래 단계는 children에 원문 순서대로 (조 아래 항 없이 호가 오거나, 항·호가 섞여도 그대로)",
+      "required": [
+        "unit",
+        "text",
+        "children"
+      ],
+      "properties": {
+        "unit": {
+          "enum": [
+            "장",
+            "절",
+            "조",
+            "항",
+            "호",
+            "목",
+            "세목",
+            "문장"
+          ]
+        },
+        "num": {
+          "type": "string",
+          "description": "원문 번호 표기 (문장은 없음)",
+          "examples": [
+            "10",
+            "13의2",
+            "가"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "description": "장·절·조 제목"
+        },
+        "text": {
+          "type": "string",
+          "description": "이 단계 자기 글만 (아래 단계 글은 넣지 않음). <개정 …>, <본조신설 …> 표시와 인용은 원문 그대로"
+        },
+        "deleted": {
+          "type": "boolean",
+          "description": "삭제된 조·항·호면 true (text는 \"삭제 <2023.12.29.>\" 그대로)"
+        },
+        "table_html": {
+          "type": "string",
+          "description": "이 단계 안에 표가 있으면"
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/node"
+          }
+        }
+      }
+    }
+  }
+}
