@@ -1,8 +1,10 @@
 """질문 → 검색(retrieve) → 답변 LLM → {"answer", "citations", "when", "results"}.
 
-답변 LLM: OpenAI API (openai SDK, Chat Completions). 루트 .env에 둘 다 필요
-  OPENAI_API_KEY  API 키
-  ANSWER_MODEL    쓸 모델 이름 (기본값 없음. https://platform.openai.com/docs/models 에서 골라 적는다)
+답변 LLM: 금오공대 공용 생성형 AI 서비스의 API Gateway (OpenAI 호환, openai SDK의 Chat Completions).
+루트 .env에 셋 다 필요
+  OPENAI_BASE_URL  게이트웨이 주소 (https://api.baze.co/v1/gateway). 빼면 OpenAI 본서버로 간다
+  OPENAI_API_KEY   API Gateway 화면의 'API 키' 탭에서 만든 키
+  ANSWER_MODEL     쓸 모델 이름 (기본값 없음. '모델·요금' 탭의 모델 ID를 적는다)
 
 확인 (프로젝트 루트에서, 검색은 가짜여도 답변 LLM은 실제로 호출한다)
   python service/answer.py "2021년에 학교 유료주차장은 몇 시부터 몇 시까지 운영했어?"
@@ -65,7 +67,7 @@ def get_client():
     if _client is None:
         from openai import OpenAI
         load_env()
-        _client = OpenAI()  # OPENAI_API_KEY를 환경에서 읽는다
+        _client = OpenAI()  # OPENAI_API_KEY·OPENAI_BASE_URL을 환경에서 읽는다
     return _client
 
 
@@ -73,7 +75,7 @@ def get_model():
     load_env()
     model = os.environ.get("ANSWER_MODEL")
     if not model:
-        raise RuntimeError("ANSWER_MODEL이 없음: 루트 .env에 쓸 OpenAI 모델 이름을 적을 것")
+        raise RuntimeError("ANSWER_MODEL이 없음: 루트 .env에 쓸 모델 이름을 적을 것")
     return model
 
 
