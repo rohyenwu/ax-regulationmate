@@ -9,7 +9,8 @@
                 대화는 DATABASE_URL이 있으면 Postgres(chatdb)에, 없으면 서버 메모리에 남는다 (service/memory.py).
   DELETE /session/{session_id}  → {"deleted": true | false}  (대화 기억 지우기 = '새 대화')
   GET  /health  → {"status": "ok", "search": "fake" | "real", "search_ready": true | false,
-                   "store": "postgres" | "memory", "sessions": 세션(채팅방) 수}
+                   "store": "postgres" | "memory", "sessions": 세션(채팅방) 수,
+                   "memory_window": {"window": 대화 기억 한도(토큰), "source": "auto" | "CONTEXT_WINDOW_SIZE", "model", ...}}
 
 실행 (프로젝트 루트에서. 8000은 검색 서버가 쓰므로 8001)
   uvicorn service.app:app --port 8001
@@ -24,6 +25,7 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import context  # noqa: E402
 import memory  # noqa: E402
 from chat import chat  # noqa: E402
 from retriever import search_ready, use_fake  # noqa: E402
@@ -47,7 +49,8 @@ class AskRequest(BaseModel):
 @app.get("/health")
 def health():
     return {"status": "ok", "search": "fake" if use_fake() else "real", "search_ready": search_ready(),
-            "store": memory.store_name(), "sessions": memory.session_count()}
+            "store": memory.store_name(), "sessions": memory.session_count(),
+            "memory_window": context.window_info()}
 
 
 @app.delete("/session/{session_id}")

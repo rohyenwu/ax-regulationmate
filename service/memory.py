@@ -5,13 +5,14 @@
   없으면 서버 프로세스의 메모리(dict). 다시 띄우면 사라지고 워커끼리 못 본다 (시험·개발용).
 
 한 세션에서 LLM에 넘기는 것은 질문·검색에 쓴 질문·답변 글뿐이다. 조문 본문은 길어서 넣지 않는다.
-대화가 CONTEXT_WINDOW_SIZE를 넘으면 오래된 대화를 요약 한 덩어리로 줄이고(압축) 최근 KEEP_RECENT_TURNS개만
+대화가 한도(컨텍스트 창, service/context.py가 모델에 맞춰 정함. 단위 토큰)를 넘으면 오래된 대화를 요약 한 덩어리로 줄이고(압축) 최근 KEEP_RECENT_TURNS개만
 원문으로 둔다. DB에는 압축된 대화도 기록으로 그대로 남는다 (LLM에 넘기는 범위에서만 빠진다).
 요약 글을 만드는 일(LLM)은 여기서 하지 않고, compress()에 함수로 넘겨받는다.
 
 설정 (환경변수, 루트 .env에 적어도 됨)
   DATABASE_URL         채팅 DB 주소. 예 postgresql://chatbot:chatbot-local@localhost:5432/chatbot. 없으면 메모리에만 둔다
-  CONTEXT_WINDOW_SIZE  요약 + 대화 원문의 글자 수 한도. 기본 4000 (한국어는 글자 수가 토큰 수와 비슷하다)
+  CONTEXT_WINDOW_SIZE  요약 + 대화 원문의 한도(토큰)를 직접 정한다. 비우면 모델에 맞춰 자동 (service/context.py)
+  CONTEXT_WINDOW_CAP   자동일 때의 상한(토큰). 기본 32000
   KEEP_RECENT_TURNS    압축할 때 원문으로 남길 최근 대화 수. 기본 3
   메모리 저장일 때만
   SESSION_TTL_MINUTES  마지막 사용 뒤 이 시간이 지나면 세션을 지운다. 기본 60
@@ -45,7 +46,14 @@ def _env_int(name, default):
 
 
 def window_size():
-    return _env_int("CONTEXT_WINDOW_SIZE", 4000)
+    """대화 기억 한도 (토큰). 모델에 맞춰 정한다 → service/context.py"""
+    import context
+    return context.window_tokens()
+
+
+def tokens(text):
+    import context
+    return context.count_tokens(text)
 
 
 def keep_recent():
@@ -64,7 +72,8 @@ class Turn:
     seq: int = 0     # 방 안에서 몇 번째 대화인지 (1부터)
 
     def size(self):
-        return len(self.question) + len(self.answer)
+        """토큰 어림"""
+        return tokens(self.question) + tokens(self.answer)
 
 
 @dataclass
@@ -79,7 +88,8 @@ class Session:
     lock: object = field(default_factory=threading.Lock, repr=False)  # 같은 세션 요청은 한 번에 하나씩
 
     def size(self):
-        return len(self.summary) + sum(t.size() for t in self.turns)
+        """토큰 어림"""
+        return tokens(self.summary) + sum(t.size() for t in self.turns)
 
 
 # ── 메모리 저장 ──────────────────────────────────────────────
@@ -261,7 +271,8 @@ def compress(session, summarize):
         summary = (summarize(session.summary, old) or "").strip()
     except Exception:  # LLM 장애 등. 이번 답변은 이미 나갔으므로 요청을 실패시키지 않는다
         summary = ""
-    session.summary = (summary or session.summary)[:limit // 2]  # 요약이 창의 절반을 넘지 않게
+    import context
+    session.summary = context.truncate_tokens(summary or session.summary, limit // 2)  # 요약이 창의 절반을 넘지 않게
     session.turns = recent
     store().save_compress(session)
     return True
