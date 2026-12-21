@@ -18,6 +18,7 @@
   SESSION_TTL_MINUTES  마지막 사용 뒤 이 시간이 지나면 세션을 지운다. 기본 60
   MAX_SESSIONS         동시에 들고 있을 세션 수. 넘으면 가장 오래 안 쓴 것부터 지운다. 기본 1000
 """
+import datetime
 import os
 import threading
 import time
@@ -70,6 +71,8 @@ class Turn:
     standalone: str  # 검색·답변에 쓴 질문 (앞 대화를 반영해 고쳐 쓴 것. 첫 질문이면 question과 같다)
     answer: str
     seq: int = 0     # 방 안에서 몇 번째 대화인지 (1부터)
+    citations: list = field(default_factory=list, repr=False)  # 화면에 다시 보여 줄 근거 (메모리 저장에서만 들고 있음)
+    when: dict | None = field(default=None, repr=False)
 
     def size(self):
         """토큰 어림"""
@@ -85,6 +88,8 @@ class Session:
     turns: list = field(default_factory=list)   # 아직 원문으로 남아 있는 대화 (오래된 것부터)
     total_turns: int = 0                        # 압축된 것까지 합친 대화 수
     last_used: float = field(default_factory=time.time)
+    created_at: float = field(default_factory=time.time)
+    explicit: bool = False                      # POST /chats로 만든 방 (대화가 없어도 목록에 나온다)
     lock: object = field(default_factory=threading.Lock, repr=False)  # 같은 세션 요청은 한 번에 하나씩
 
     def size(self):
@@ -129,6 +134,32 @@ class MemStore:
     def save_compress(self, session):
         pass
 
+    def create(self, session_id, user_id, title):
+        with self.lock_:
+            if session_id in self.sessions:
+                return False
+            self.sessions[session_id] = Session(id=session_id, user_id=user_id, title=title, explicit=True)
+            return True
+
+    @staticmethod
+    def _info(s):
+        ts = lambda t: datetime.datetime.fromtimestamp(t, datetime.timezone.utc)  # noqa: E731
+        return {"id": s.id, "user_id": s.user_id, "title": s.title, "total_turns": s.total_turns,
+                "created_at": ts(s.created_at), "updated_at": ts(s.last_used)}
+
+    def room(self, session_id):
+        with self.lock_:
+            s = self.sessions.get(session_id)
+        return self._info(s) if s and (s.total_turns or s.explicit) else None
+
+    def rename(self, session_id, title):
+        with self.lock_:
+            s = self.sessions.get(session_id)
+            if s is None:
+                return False
+            s.title = title
+            return True
+
     def drop(self, session_id):
         with self.lock_:
             return self.sessions.pop(session_id, None) is not None
@@ -139,9 +170,10 @@ class MemStore:
 
     def list_rooms(self, user_id=None, limit=50):
         with self.lock_:
-            rooms = [s for s in self.sessions.values() if s.total_turns and (user_id is None or s.user_id == user_id)]
+            rooms = [s for s in self.sessions.values()
+                     if (s.total_turns or s.explicit) and (user_id is None or s.user_id == user_id)]
         rooms.sort(key=lambda s: s.last_used, reverse=True)
-        return [{"id": s.id, "user_id": s.user_id, "title": s.title, "total_turns": s.total_turns} for s in rooms[:limit]]
+        return [self._info(s) for s in rooms[:limit]]
 
     def messages(self, session_id):
         # 메모리 저장은 압축된 대화의 원문을 남기지 않는다. 남아 있는 것만 돌려준다
@@ -149,7 +181,8 @@ class MemStore:
             s = self.sessions.get(session_id)
         if s is None:
             return None
-        return [{"seq": t.seq, "question": t.question, "standalone": t.standalone, "answer": t.answer} for t in s.turns]
+        return [{"seq": t.seq, "question": t.question, "standalone": t.standalone, "answer": t.answer,
+                 "citations": t.citations, "when": t.when, "created_at": None} for t in s.turns]
 
 
 # ── Postgres 저장 (service/db.py) ────────────────────────────
@@ -179,6 +212,15 @@ class _PgAdapter:
 
     def save_compress(self, session):
         self.db.save_compress(session.id, session.summary, session.turns[0].seq)
+
+    def create(self, session_id, user_id, title):
+        return self.db.create_room(session_id, user_id, title)
+
+    def room(self, session_id):
+        return self.db.room(session_id)
+
+    def rename(self, session_id, title):
+        return self.db.rename(session_id, title)
 
     def drop(self, session_id):
         return self.db.drop(session_id)
@@ -227,6 +269,26 @@ def get_session(session_id=None, user_id=None):
     return store().get(session_id, user_id)
 
 
+def create_session(user_id=None, title=""):
+    """빈 채팅방을 만들고 ID를 돌려준다 (POST /chats)"""
+    while True:
+        sid = uuid.uuid4().hex
+        if store().create(sid, user_id, title[:TITLE_LEN * 2]):
+            return sid
+
+
+def get_room(session_id, user_id=None):
+    """방 정보 {id, user_id, title, total_turns, created_at, updated_at}. 없으면 None, 다른 사용자의 방이면 AccessDenied"""
+    room = store().room(session_id)
+    if room and room["user_id"] is not None and user_id is not None and room["user_id"] != user_id:
+        raise AccessDenied(session_id)
+    return room
+
+
+def rename_session(session_id, title):
+    return store().rename(session_id, title[:TITLE_LEN * 2])
+
+
 def drop_session(session_id):
     """세션을 지운다 ('새 대화'). 있었으면 True. DB에서는 대화 기록까지 지워진다"""
     return store().drop(session_id)
@@ -248,7 +310,7 @@ def get_messages(session_id):
 
 def add_turn(session, question, standalone, answer, citations=None, when=None):
     session.total_turns += 1
-    turn = Turn(question, standalone, answer, session.total_turns)
+    turn = Turn(question, standalone, answer, session.total_turns, citations or [], when)
     if not session.title:
         session.title = question[:TITLE_LEN]
     session.turns.append(turn)

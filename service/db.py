@@ -10,7 +10,8 @@ DB는 docker compose의 chatdb 컨테이너 (docker compose up -d chatdb). 테�
                  citations·search_when은 화면에 근거를 다시 보여 줄 때 쓴다
                  in_context: LLM에 원문으로 넘기는 대화면 true. 압축돼서 summary로 들어가면 false (기록은 지우지 않는다)
 
-채팅방은 첫 대화가 저장될 때 만든다. 질문만 하고 답을 못 받은 방은 DB에 남지 않는다.
+채팅방은 POST /chats(create_room)로 미리 만들거나, /ask처럼 첫 대화가 저장될 때 만든다.
+/ask로 질문만 하고 답을 못 받은 방은 DB에 남지 않는다.
 """
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
@@ -89,7 +90,8 @@ class PgStore:
         with self.pool.connection() as c, c.transaction():
             c.execute(
                 "INSERT INTO chat_rooms (id, user_id, title, total_turns) VALUES (%s, %s, %s, %s)"
-                " ON CONFLICT (id) DO UPDATE SET total_turns = EXCLUDED.total_turns, updated_at = now()",
+                " ON CONFLICT (id) DO UPDATE SET total_turns = EXCLUDED.total_turns, updated_at = now(),"
+                " title = CASE WHEN chat_rooms.title = '' THEN EXCLUDED.title ELSE chat_rooms.title END",
                 (room_id, user_id, title, total_turns))
             c.execute(
                 "INSERT INTO chat_messages (room_id, seq, question, standalone, answer, citations, search_when)"
@@ -103,6 +105,22 @@ class PgStore:
             c.execute("UPDATE chat_messages SET in_context = FALSE WHERE room_id = %s AND seq < %s AND in_context",
                       (room_id, first_kept_seq))
             c.execute("UPDATE chat_rooms SET summary = %s WHERE id = %s", (summary, room_id))
+
+    def create_room(self, room_id, user_id, title):
+        """빈 채팅방을 만든다. 이미 있는 ID면 False"""
+        with self.pool.connection() as c:
+            return c.execute("INSERT INTO chat_rooms (id, user_id, title) VALUES (%s, %s, %s) ON CONFLICT (id) DO NOTHING",
+                             (room_id, user_id, title)).rowcount > 0
+
+    def room(self, room_id):
+        """방 정보 (대화 제외). 없으면 None"""
+        with self.pool.connection() as c:
+            return c.execute("SELECT id, user_id, title, total_turns, created_at, updated_at FROM chat_rooms WHERE id = %s",
+                             (room_id,)).fetchone()
+
+    def rename(self, room_id, title):
+        with self.pool.connection() as c:
+            return c.execute("UPDATE chat_rooms SET title = %s WHERE id = %s", (title, room_id)).rowcount > 0
 
     def drop(self, room_id):
         with self.pool.connection() as c:
