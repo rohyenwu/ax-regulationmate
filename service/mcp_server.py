@@ -42,7 +42,7 @@ server = MCPServer(
     instructions=(
         "국립금오공과대학교 규정집(학칙, 규정, 시행세칙 등 216개 규정의 역대 판)을 찾아보는 도구다. "
         "학교 규정에 관한 질문은 기억으로 답하지 말고 search_regulations로 조문을 찾아 그 내용으로 답한다. "
-        "답할 때는 규정 이름, 조 번호, 시행일을 밝힌다. 조문에 없는 내용은 지어내지 않는다."),
+        "답할 때는 규정 이름, 조 번호, 개정일(어느 판인지)을 밝힌다. 조문에 없는 내용은 지어내지 않는다."),
 )
 
 Question = Annotated[str, Field(
@@ -74,7 +74,7 @@ def _search_error(e):
 
 def _article(r):
     return (f'[{r["rank"]}] {r["reg_name"]} {article_name(r["num"])}({r["title"]})\n'
-            f'이 글이 시행된 판(시행일): {", ".join(r["versions"])}\n'
+            f'이 글이 들어 있는 판(개정일): {", ".join(r["versions"])}\n'
             f'{now_text(r)}'
             f'본문:\n{r["text"]}')
 
@@ -119,7 +119,7 @@ async def ask_regulation(question: Question, k: K = 5, today: Today = None) -> s
     text = (FAKE_NOTICE if use_fake() else "") + out["answer"]
     if out["citations"]:
         text += "\n\n근거 조문\n" + "\n".join(
-            f'[{c["n"]}] {c["reg_name"]} {article_name(c["num"])}({c["title"]}) · 시행일 {", ".join(c["versions"])}'
+            f'[{c["n"]}] {c["reg_name"]} {article_name(c["num"])}({c["title"]}) · 개정일 {", ".join(c["versions"])}'
             + (" · 현행" if c["is_current"] else " · 현행 아님" if c["is_current"] is not None else "")
             for c in out["citations"])
     return text
