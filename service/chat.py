@@ -99,15 +99,20 @@ def summarize(summary, turns, client=None):
     return _ask_llm(SUMMARY_SYSTEM.format(limit=limit), user, client)
 
 
-def chat(question, session_id=None, today=None, k=5, client=None):
+def chat(question, session_id=None, today=None, k=5, client=None, user_id=None):
     """질문 → answer()의 반환에 세 칸을 더한 것
 
+    user_id        (선택) 웹사이트의 사용자 ID. 채팅방에 저장되고, 다른 사용자의 방이면 memory.AccessDenied
+
+    반환에 더하는 칸
     session_id     이 대화의 세션 ID. 다음 질문에 그대로 넣어 보내면 대화가 이어진다
     question_used  검색·답변에 실제로 쓴 질문 (앞 대화를 반영해 고쳐 쓴 것. 첫 질문이면 원래 질문과 같다)
     turn           이 세션에 기억된 대화 수 (이번 것 포함. 못 찾았거나 답을 못 만든 질문은 세지 않는다)
     """
-    session = memory.get_session(session_id)
+    session = memory.get_session(session_id, user_id)
     with session.lock:  # 같은 세션으로 요청이 겹쳐 오면 차례로 처리한다
+        # 잠금을 기다리는 동안 앞 요청이 대화를 더했을 수 있으니 다시 읽는다 (DB 저장일 때. 메모리 저장은 같은 객체)
+        session = memory.get_session(session.id, user_id)
         try:
             standalone = rewrite(question, session, client)
         except Exception:  # 고쳐 쓰기가 실패해도 원래 질문으로 답은 시도한다
@@ -116,7 +121,7 @@ def chat(question, session_id=None, today=None, k=5, client=None):
         out = answer(standalone, today=today, k=k, client=client)
         # 못 찾았거나 답을 못 만든 질문은 남기지 않는다 (다음 질문을 고쳐 쓸 때 방해만 된다)
         if out["answer"] not in (NO_RESULT, REFUSED):
-            memory.add_turn(session, question, standalone, out["answer"])
+            memory.add_turn(session, question, standalone, out["answer"], out["citations"], out["when"])
             if memory.compress(session, lambda s, turns: summarize(s, turns, client)):
                 log.info("세션 %s 압축: 요약 %d자, 원문 %d개", session.id, len(session.summary), len(session.turns))
         return {**out, "session_id": session.id, "question_used": standalone, "turn": session.total_turns}
