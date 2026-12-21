@@ -5,7 +5,7 @@
      검색은 질문 글만 보고 찾기 때문에 "그럼 대학원생은?"을 그대로 넣으면 못 찾는다.
      첫 질문이면 이 단계를 건너뛴다.
   2. 고쳐 쓴 질문으로 answer()를 부른다 (검색 + 답변 LLM. service/answer.py는 그대로다).
-  3. 질문·답변을 세션에 남기고, CONTEXT_WINDOW_SIZE를 넘었으면 오래된 대화를 요약한다 (LLM 1번, 넘을 때만).
+  3. 질문·답변을 세션에 남기고, 대화 기억 한도(모델에 맞춤, service/context.py)를 넘었으면 오래된 대화를 요약한다 (LLM 1번, 넘을 때만).
 
 앞 대화는 질문을 고쳐 쓰는 데만 쓴다. 답변 LLM은 고쳐 쓴 질문과 조문만 보므로, 답은 언제나 조문에서 나온다.
 그래서 "방금 답을 한 줄로 줄여 줘"처럼 대화 자체를 묻는 말은 처리하지 못한다 (규정 질문으로 보고 검색한다).
@@ -93,8 +93,11 @@ def rewrite(question, session, client=None):
     return text
 
 
+SUMMARY_MAX = 4000  # 요약 글자 수 상한. 창이 커도 요약은 이 정도면 충분하다 (후속 질문이 가리키는 것만 찾으면 된다)
+
+
 def summarize(summary, turns, client=None):
-    limit = memory.window_size() // 4
+    limit = min(memory.window_size() // 4, SUMMARY_MAX)
     user = (f"<요약>\n{summary}\n</요약>\n\n" if summary else "") + f"<대화>\n{_turns_text(turns)}\n</대화>"
     return _ask_llm(SUMMARY_SYSTEM.format(limit=limit), user, client)
 
