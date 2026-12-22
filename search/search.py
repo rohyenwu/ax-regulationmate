@@ -5,6 +5,8 @@
                  적용 기간 = 그 판 개정일 ~ 다음 판 개정일 전날 (현행 판은 끝 없음)
   3. 질문 임베딩 qwen3-embedding:0.6b, 지시문 붙여서
   4. 유사도 순위 남은 판의 조 중 cosine 순. 글이 같은 판들은 한 줄로 묶음
+                 시점이 "비교"면 직전 판과 현행 판을 함께 보고, 글이 바뀐 조는 개정 전·후를 붙여서
+                 앞쪽에 내놓음 (rank_compare)
   5. Top-K 반환  본문은 Neo4j에서 읽음
 
 필요: Neo4j(.env), Ollama(qwen3-embedding:0.6b), 시점 추출 LLM(금오AI 또는 Ollama qwen3.5:9b, time_llm.py 참고),
@@ -33,6 +35,7 @@ from time_llm import extract_time, post  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 EMB_DIR = Path(os.environ.get("SEARCH_EMB_DIR", ROOT / "experiments" / "emb_cache"))
 EMB_MODEL = "qwen3-embedding:0.6b"
+COMPARE_WINDOW = 10  # "비교" 질문에서 개정으로 바뀐 조를 앞으로 올릴 때 보는 순위 범위
 INST = "Instruct: 질문에 답이 되는 대학 규정 조문을 찾아라\nQuery: "
 
 
@@ -43,9 +46,11 @@ class Index:
         self.docs = json.loads((emb_dir / "all_docs.json").read_text(encoding="utf-8"))  # 조 하나 = 판 하나의 조
         self.V = np.load(emb_dir / "all_qwen.npy")  # 서로 다른 글마다 벡터 하나 (길이 1)
         self.groups = defaultdict(list)  # 글 번호 → 그 글을 가진 조들 (여러 판)
+        self.by_num = defaultdict(list)  # (규정, 조 번호) → 그 조 (여러 판)
         vers = defaultdict(set)
         for d in self.docs:
             self.groups[d["t"]].append(d)
+            self.by_num[(d["reg_id"], d["num"])].append(d)
             vers[d["reg_id"]].add(d["date"])
         self.next_date, self.first, self.prev = {}, {}, {}
         cur = {d["reg_id"]: d["date"] for d in self.docs if d["cur"]}
@@ -64,6 +69,8 @@ class Index:
             return d["cur"]
         if w == "직전":
             return self.prev.get(d["reg_id"]) == d["date"]
+        if w == "비교":
+            return d["cur"] or self.prev.get(d["reg_id"]) == d["date"]
         if w == "제정":
             return self.first[d["reg_id"]] == d["date"]
         if w == "과거_모름":
@@ -73,6 +80,8 @@ class Index:
 
     def rank(self, qvec, when, k):
         """유사도 순으로 글 덩어리를 보면서 시점 안의 판만 남긴다 → [(점수, [시점 안의 조…], [그 글을 가진 조 전부])]"""
+        if when["when"] == "비교":
+            return self.rank_compare(qvec, when, k)
         S = self.V @ qvec
         out = []
         for t in np.argsort(-S):
@@ -82,6 +91,28 @@ class Index:
                 if len(out) >= k:
                     break
         return out
+
+    def rank_compare(self, qvec, when, k):
+        """"비교" 질문용 rank(). 같은 조의 개정 전 글과 후 글을 한 묶음으로 보고 묶음째 순서를 매긴다.
+        유사도 1등 묶음은 그대로 두고, 그 뒤로 상위 COMPARE_WINDOW개 안에서 글이 바뀐 조를 먼저 놓는다
+        (안 바뀐 조는 "무엇이 바뀌었나"의 답이 되기 어렵다). 그래서 점수 순서와 다를 수 있다."""
+        S = self.V @ qvec
+        bundles, seen, n = [], set(), 0
+        for t in np.argsort(-S):
+            g = [d for d in self.groups[t] if self.in_scope(d, when)]
+            if not g or t in seen:
+                continue
+            d = max(g, key=lambda d: d["date"])
+            ts = [t] + sorted({o["t"] for o in self.by_num[(d["reg_id"], d["num"])] if self.in_scope(o, when)}
+                              - {t} - seen)
+            seen.update(ts)
+            bundles.append([(float(S[x]), [o for o in self.groups[x] if self.in_scope(o, when)], self.groups[x])
+                            for x in ts])
+            n += len(ts)
+            if n >= max(k, COMPARE_WINDOW):
+                break
+        ordered = bundles[:1] + sorted(bundles[1:], key=lambda b: len(b) == 1)  # 안정 정렬: 바뀐 조 먼저
+        return [r for b in ordered for r in b][:k]
 
 
 _index = None

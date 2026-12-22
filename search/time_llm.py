@@ -3,7 +3,7 @@
 반환 예
   {"when": "현행"}
   {"when": "날짜", "start": "2021-01-01", "end": "2021-12-31"}
-  {"when": "직전"} / {"when": "제정"} / {"when": "과거_모름"}
+  {"when": "직전"} / {"when": "비교"} / {"when": "제정"} / {"when": "과거_모름"}
 
 어느 LLM을 쓰나 (.env 또는 환경변수)
   KUMOH_AI_API_KEY와 KUMOH_AI_MODEL이 있으면 → 금오AI(BAZE API Gateway, OpenAI 방식)
@@ -37,7 +37,7 @@ KUMOH_KEY = os.environ.get("KUMOH_AI_API_KEY", "")
 KUMOH_MODEL = os.environ.get("KUMOH_AI_MODEL", "")
 USE_KUMOH = bool(KUMOH_KEY and KUMOH_MODEL)
 
-WHEN = ["현행", "날짜", "직전", "제정", "과거_모름"]
+WHEN = ["현행", "날짜", "직전", "비교", "제정", "과거_모름"]
 SCHEMA = {"type": "object", "properties": {
     "when": {"type": "string", "enum": WHEN},
     "start": {"type": "string"}, "end": {"type": "string"}}, "required": ["when"]}
@@ -48,8 +48,11 @@ def system_prompt(today):
             "- 현행: 지금 규정을 물음 (시점 표현이 없거나 '지금', '요즘', '현재', '바뀐 뒤' 등)\n"
             "- 날짜: 과거 시점을 날짜로 바꿀 수 있음. start~end에 YYYY-MM-DD로. 예 '2020년' → 2020-01-01~2020-12-31, "
             "'작년' → 작년 1년, '3년 전' → 그해 1년, '지난 학기' → 지난 학기 기간, '2021학번 입학할 때' → 2021-03-01~2021-03-31, "
-            "'코로나 때' → 2020-01-01~2022-12-31\n"
-            "- 직전: '개정 전', '바뀌기 전', '이전 규정'처럼 바로 앞 판\n"
+            "'코로나 때' → 2020-01-01~2022-12-31. 개정된 때가 적힌 질문도 날짜. "
+            "예 '2022년 3월에 개정되면서 뭐가 바뀌었어?' → 2022-03-01~2022-03-31\n"
+            "- 직전: '개정 전', '바뀌기 전', '이전 규정'처럼 바로 앞 판의 내용만 물음\n"
+            "- 비교: 최근 개정으로 무엇이 어떻게 바뀌었는지, 개정 전과 후(지금)가 어떻게 다른지 물음. "
+            "예 '최근 개정으로 뭐가 달라졌어?', '개정 전후로 어떻게 바뀌었어?', '예전 규정이랑 지금이랑 달라?'\n"
             "- 제정: '처음 만들어졌을 때', '제정 당시'\n"
             "- 과거_모름: '예전에는', '옛날에는'처럼 과거지만 언제인지 모름\n"
             "JSON만 출력.")
@@ -66,7 +69,8 @@ def post(path, body, timeout=600):
 
 def ask_kumoh(messages, timeout=60):
     """금오AI (OpenAI Chat Completions 방식) → 답 글자"""
-    body = {"model": KUMOH_MODEL, "messages": messages, "temperature": 0, "max_tokens": 200,
+    # max_tokens는 넉넉히: 200이면 답(JSON)이 중간에 잘려 "현행"으로 잘못 처리되는 일이 있었다 (2026-12-22)
+    body = {"model": KUMOH_MODEL, "messages": messages, "temperature": 0, "max_tokens": 2000,
             "response_format": {"type": "json_schema", "json_schema": {
                 "name": "when", "schema": {**SCHEMA, "additionalProperties": False}}}}
     req = urllib.request.Request(KUMOH_URL + "/chat/completions/", data=json.dumps(body).encode(),
@@ -90,7 +94,8 @@ def extract_time(question, today):
     messages = [{"role": "system", "content": system_prompt(today)}, {"role": "user", "content": question}]
     try:
         r = json.loads(ask_kumoh(messages) if USE_KUMOH else ask_ollama(messages))
-    except (KeyError, IndexError, TypeError, ValueError):
+    except (KeyError, IndexError, TypeError, ValueError) as e:
+        print(f"[시점 추출] LLM 답을 읽지 못해 현행으로 처리: {e!r}", flush=True)
         return {"when": "현행"}
     if not isinstance(r, dict) or r.get("when") not in WHEN:
         return {"when": "현행"}
